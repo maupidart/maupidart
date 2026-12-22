@@ -1,0 +1,322 @@
+<!doctype html><html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}</style></head><body>
+<title>Darty głosowe</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="Licznik punktów do darta po polsku: 501, 301, 701, cricket i dookoła tarczy. Punkty wpisuje się z klawiatury albo mówi po polsku. Ciemny wygląd, duże cyfry, na telefon.">
+<style>
+/* Układ: jedna kolumna; tablica graczy u góry, mikrofon i klawiatura pod kciukiem */
+:root{--bg:#101412;--panel:#1b221e;--line:#2f3a33;--fg:#f1ecdc;--dim:#9aa79d;--red:#d8443c;--green:#2f9e62;--gold:#e8b84a;color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font:16px/1.35 system-ui,Roboto,sans-serif;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:12px}
+main{max-width:520px;margin:0 auto;display:flex;flex-direction:column;gap:12px}
+h1{margin:4px 0;font-size:28px;letter-spacing:.02em}
+h2{margin:8px 0 0;font-size:13px;color:var(--dim);text-transform:uppercase;letter-spacing:.08em}
+button,input{font:inherit;color:inherit;border:1px solid var(--line);background:var(--panel);border-radius:8px;min-height:46px;padding:8px 10px}
+button{cursor:pointer;touch-action:manipulation}
+button:focus-visible,input:focus-visible{outline:2px solid var(--gold)}
+button.on{background:var(--fg);color:var(--bg);font-weight:700}
+button.go{background:var(--green);border-color:var(--green);font-weight:700}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1;min-width:0}
+.grid{display:grid;gap:6px}
+.pl{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:10px 12px;border-radius:10px;background:var(--panel);border:2px solid transparent}
+.pl.act{border-color:var(--gold)}
+.pl b{font-size:19px;overflow-wrap:anywhere}.pl small{display:block;color:var(--dim)}
+.pl .sc{font-size:44px;font-weight:800;font-variant-numeric:tabular-nums}
+.pl.act .sc{font-size:64px;line-height:1}
+.thr{margin-top:4px;color:var(--dim);font-size:14px}.thr strong{color:var(--gold);font-size:20px}
+.hint{color:var(--gold);min-height:22px}
+.dim{color:var(--dim);font-size:14px}
+#mic{min-height:72px;font-size:20px;font-weight:800;background:var(--red);border-color:var(--red)}
+#mic.live{background:var(--green);border-color:var(--green)}
+#heard{min-height:42px;text-align:center}
+.marks{font-size:13px;letter-spacing:.02em;color:var(--dim);font-variant-numeric:tabular-nums}
+#entry{font-size:30px;text-align:center;font-weight:800;min-height:40px}
+</style>
+<main id="app"></main>
+<script>
+"use strict";
+/* ---------- rozpoznawanie polskich liczb i komend ---------- */
+const NUM={zero:0,jeden:1,jedynka:1,raz:1,dwa:2,dwie:2,"dwójka":2,trzy:3,"trójka":3,cztery:4,"czwórka":4,"pięć":5,"piątka":5,"sześć":6,"szóstka":6,siedem:7,"siódemka":7,osiem:8,"ósemka":8,"dziewięć":9,"dziewiątka":9,"dziesięć":10,"dziesiątka":10,jedenastka:11,dwunastka:12,trzynastka:13,czternastka:14,"piętnastka":15,szesnastka:16,siedemnastka:17,osiemnastka:18,"dziewiętnastka":19,"dwudziestka":20,jedenaście:11,"dwanaście":12,"trzynaście":13,"czternaście":14,"piętnaście":15,"szesnaście":16,"siedemnaście":17,"osiemnaście":18,"dziewiętnaście":19,"dwadzieścia":20,"trzydzieści":30,"czterdzieści":40,"pięćdziesiąt":50,"sześćdziesiąt":60,"siedemdziesiąt":70,"osiemdziesiąt":80,"dziewięćdziesiąt":90,sto:100};
+const TRIPLE=/^(potr[oó]jn\w*|potr[oó]jka|tripl?e?l?|trypel|tripel|t)$/, DOUBLE=/^(podw[oó]jn\w*|dubel|dubla|double|d)$/;
+function words(text){
+  return text.toLowerCase()
+    .replace(/\b([td])\s?(\d{1,2})\b/g,"$1 $2")
+    .replace(/(\d)\s*[x×]\s*(\d)/g,"$1 razy $2")
+    .replace(/[^a-ząćęłńóśźż0-9 ]+/g," ").trim().split(/\s+/).filter(Boolean);
+}
+/* Zwraca {cmd} albo {items:[{n,m,bull,miss}]} albo null */
+function parse(text){
+  const w=words(text), j=w.join(" ");
+  if(!j) return null;
+  if(/\b(cofnij|cofamy|popraw|anuluj|skasuj)\b/.test(j)) return {cmd:"undo"};
+  if(/^(zatwierdź|dalej|następny|koniec kolejki|ok|okej)$/.test(j)) return {cmd:"next"};
+  const items=[]; let mult=1,i=0;
+  const filler=/^(i|a|oraz|plus|potem|punkt\w*|za|mam|jest|to|w)$/;
+  while(i<w.length){
+    const t=w[i];
+    if(TRIPLE.test(t)){mult=3;i++;continue}
+    if(DOUBLE.test(t)){mult=2;i++;continue}
+    if(/^(pud[łl]o|pud[łl]a|nic|miss)$/.test(t)){items.push({n:0,m:1,miss:true});mult=1;i++;continue}
+    if(/^(bulls?eye|bullseye|[śs]rodek)$/.test(t)){items.push({n:50,m:1,bull:true});mult=1;i++;continue}
+    if(/^(bull?|bul|byk)$/.test(t)){
+      if(w[i+1]==="eye"){items.push({n:50,m:1,bull:true});i+=2}
+      else{items.push({n:mult>=2?50:25,m:1,bull:true});i++}
+      mult=1;continue}
+    let n=null;
+    if(/^\d+$/.test(t)){n=+t;i++}
+    else if(t in NUM){
+      n=NUM[t];i++;
+      /* składanie: sto + dziesiątki + jedności */
+      if(n===100&&i<w.length&&NUM[w[i]]>0&&NUM[w[i]]<100){n+=NUM[w[i]];i++}
+      const u=n%100;
+      if(u>=20&&u%10===0&&i<w.length&&NUM[w[i]]>0&&NUM[w[i]]<10&&!/ka$/.test(w[i])&&w[i]!=="raz"){n+=NUM[w[i]];i++}
+    }
+    else if(filler.test(t)){i++;continue}
+    else return null;               /* obce słowo: to rozmowa, nie wynik */
+    if(w[i]==="razy"){ if(n===2||n===3){mult=n;i++;continue} return null }
+    items.push({n,m:mult});mult=1;
+  }
+  return items.length&&mult===1?{items}:null;
+}
+/* czy to poprawna pojedyncza lotka; zwraca {v,m,n,label} */
+function dart(it){
+  if(it.miss||it.n===0) return {n:0,m:1,v:0,label:"pudło"};
+  if(it.n===50&&it.m===1) return {n:25,m:2,v:50,label:"środek"};
+  if(it.n===25&&it.m<3) return {n:25,m:it.m,v:25*it.m,label:it.m===2?"środek":"bull"};
+  if(it.n>=1&&it.n<=20) return {n:it.n,m:it.m,v:it.n*it.m,label:["","","D","T"][it.m]+it.n};
+  return null;
+}
+
+/* ---------- gra ---------- */
+const MODES={"501":"501","301":"301","701":"701",cricket:"Cricket",clock:"Dookoła tarczy"};
+const CRICKET=[20,19,18,17,16,15,25], CLOCK=[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,25];
+const NOTOTAL=[163,166,169,172,173,175,176,178,179], NOOUT=[159,162,163,165,166,168,169];
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
+const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+let cfg=load("darts.cfg",{mode:"501",dbl:true,legs:1,names:["Gracz 1","Gracz 2"],speak:true});
+let G=load("darts.game",null), hist=[], pending=[], typed="", inMode="suma", mult=1, msg="", confirmNew=false;
+
+const isX=()=>/^\d+$/.test(G.mode);
+function fresh(start){
+  return G_players().map(name=>({name,score:isX()?+G.mode:0,marks:Object.fromEntries(CRICKET.map(k=>[k,0])),target:0,pts:0,darts:0,last:null}));
+}
+function G_players(){return G.names}
+function startGame(){
+  const names=cfg.names.map((n,i)=>n.trim()||"Gracz "+(i+1));
+  G={mode:cfg.mode,dbl:cfg.dbl,legs:cfg.legs,names,won:names.map(()=>0),turn:0,leg:0,over:null};
+  G.p=fresh(); hist=[];pending=[];typed="";msg="";inMode="suma";
+  save("darts.cfg",cfg);save("darts.game",G);render();
+}
+const snap=()=>{hist.push(JSON.stringify(G));if(hist.length>60)hist.shift()};
+function outHint(s){
+  if(s>170||s<2||(G.dbl&&NOOUT.includes(s))) return "";
+  const all=[];for(let n=20;n>0;n--){all.push({v:3*n,l:"T"+n,d:false})}
+  for(let n=20;n>0;n--)all.push({v:n,l:""+n,d:false});
+  all.push({v:25,l:"bull",d:false});
+  for(let n=20;n>0;n--)all.push({v:2*n,l:"D"+n,d:true});
+  all.push({v:50,l:"środek",d:true});
+  const last=G.dbl?[32,40,36,24,16,8,50].map(v=>all.find(x=>x.d&&x.v===v)).concat(all.filter(x=>x.d)):all;
+  for(const c of last) if(c.v===s) return c.l;
+  for(const c of last) for(const a of all) if(a.v+c.v===s) return a.l+" · "+c.l;
+  for(const a of all) for(const c of last){const b=all.find(x=>a.v+x.v+c.v===s);if(b)return a.l+" · "+b.l+" · "+c.l}
+  return "";
+}
+function say(t){
+  if(!cfg.speak) return;
+  if(window.AndroidVoice){speaking=true;AndroidVoice.speak(t);return}
+  if(!window.speechSynthesis) return;
+  const u=new SpeechSynthesisUtterance(t);u.lang="pl-PL";u.rate=1.1;
+  speaking=true;if(rec)try{rec.abort()}catch(e){}
+  const done=()=>{if(!speaking)return;speaking=false;if(listening)beginRec()};
+  u.onend=u.onerror=done;setTimeout(done,6000);
+  speechSynthesis.cancel();speechSynthesis.speak(u);
+}
+function winLeg(pi){
+  G.won[pi]++;
+  if(G.won[pi]>=G.legs){G.over=pi;say("Mecz wygrywa "+G.p[pi].name);return}
+  G.leg++;G.turn=G.leg%G.p.length;const n=G.p[pi].name,thr=G.p.map(x=>x.thr);G.p=fresh();G.p.forEach((x,i)=>x.thr=thr[i]);say("Lega wygrywa "+n);msg="Lega wygrywa "+n;
+}
+function advance(){pending=[];typed="";G.turn=(G.turn+1)%G.p.length;const p=G.p[G.turn];
+  say((isX()?p.name+", zostało "+p.score:"Rzuca "+p.name))}
+
+/* koniec kolejki w 301/501/701 */
+function scoreX(total,darts,finalDart){
+  const p=G.p[G.turn], left=p.score-total;
+  let bust=left<0||(G.dbl&&left===1);
+  if(left===0&&G.dbl){
+    if(finalDart) bust=finalDart.m!==2;
+    else if(total>170||NOOUT.includes(total)){msg=total+" nie da się skończyć podwójną";return false}
+  }
+  snap();p.darts+=darts;
+  p.thr=(pending.length?pending.map(x=>x.label).join(" · ")+" = "+total:String(total))+(bust?" (fura)":"");
+  if(bust){p.last="fura";msg="Fura! "+p.name+" zostaje na "+p.score;say("Fura");advance()}
+  else{p.score=left;p.pts+=total;p.last=total;msg=p.name+": "+total;
+    if(left===0){pending=[];typed="";winLeg(G.turn)}else advance()}
+  return true;
+}
+function enterTotal(t){
+  if(!Number.isInteger(t)||t<0||t>180||NOTOTAL.includes(t)){msg="Nie ma takiego wyniku: "+t;return}
+  if(pending.length){msg="Dokończ lotki albo naciśnij Cofnij";return}
+  scoreX(t,3,null);
+}
+/* cricket i dookoła tarczy: stan zmienia się po każdej lotce */
+function addDart(d){
+  if(G.over!==null) return;
+  const p=G.p[G.turn];
+  if(isX()){
+    pending.push(d);
+    const sum=pending.reduce((a,x)=>a+x.v,0), left=p.score-sum;
+    msg=pending.map(x=>x.label).join(" · ")+" = "+sum;
+    if(left<=(G.dbl?1:0)||pending.length===3) scoreX(sum,pending.length,d);
+    return;
+  }
+  snap();pending.push(d);p.darts++;let done=false;
+  if(G.mode==="clock"){
+    if(d.v&&d.n===CLOCK[p.target]) p.target++;
+    done=p.target>=CLOCK.length;
+  }else{
+    if(CRICKET.includes(d.n)&&d.v){
+      const add=d.m, have=p.marks[d.n];
+      p.marks[d.n]=Math.min(3,have+add);
+      const extra=have+add-3;
+      if(extra>0&&G.p.some(o=>o!==p&&o.marks[d.n]<3)) p.score+=Math.min(extra,add)*d.n;
+    }
+    done=CRICKET.every(k=>p.marks[k]>=3)&&G.p.every(o=>p.score>=o.score);
+  }
+  msg=pending.map(x=>x.label).join(" · ");p.thr=msg;
+  if(done){pending=[];winLeg(G.turn)}else if(pending.length===3)advance();
+}
+function nextTurn(){
+  if(G.over!==null) return;
+  const p=G.p[G.turn];
+  if(isX()){
+    if(!pending.length){msg="Najpierw podaj punkty";return}
+    scoreX(pending.reduce((a,x)=>a+x.v,0),3,pending[pending.length-1]);
+  }else{snap();p.darts+=3-pending.length;if(!pending.length)p.thr="bez trafień";advance()}
+}
+function undo(){
+  if(isX()&&pending.length){pending.pop();msg="Cofnięto lotkę";return}
+  if(typed){typed="";return}
+  if(!hist.length){msg="Nie ma czego cofnąć";return}
+  G=JSON.parse(hist.pop());pending=[];msg="Cofnięto";
+}
+function commit(){save("darts.game",G);render()}
+
+/* ---------- głos ---------- */
+function apply(res){
+  if(res.cmd==="undo"){undo();return true}
+  if(G.over!==null) return false;
+  if(res.cmd==="next"){nextTurn();return true}
+  const it=res.items;
+  if(isX()&&inMode==="suma"&&it.length===1&&it[0].m===1&&!it[0].bull&&!it[0].miss&&!pending.length){enterTotal(it[0].n);return true}
+  const ds=it.map(dart);
+  if(ds.some(d=>!d)||pending.length+ds.length>3) return false;
+  const turn=G.turn, leg=G.leg;
+  for(const d of ds){ if(G.turn!==turn||G.leg!==leg||G.over!==null) break; addDart(d) }
+  return true;
+}
+function onHeard(alts){
+  if(!G||speaking) return;
+  for(const a of alts){const r=parse(a);if(r&&apply(r)){heard="Usłyszałem: „"+a+"”";commit();return}}
+  heard="Nie zrozumiałem: „"+(alts[0]||"")+"”";render();
+}
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let rec=null,listening=false,speaking=false,heard="",wake=null;
+function beginRec(){
+  if(window.AndroidVoice){AndroidVoice.start();return}
+  if(rec) try{rec.abort()}catch(e){}
+  const r=rec=new SR();r.lang="pl-PL";r.maxAlternatives=5;r.continuous=false;r.interimResults=false;
+  r.onresult=e=>onHeard(Array.from(e.results[e.results.length-1],a=>a.transcript));
+  r.onerror=e=>{
+    if(["not-allowed","service-not-allowed","audio-capture"].includes(e.error)){listening=false;heard="Mikrofon niedostępny tutaj. Otwórz w Chrome i zezwól na mikrofon, albo wpisuj ręcznie.";render()}
+    else if(e.error==="network"){listening=false;heard="Rozpoznawanie mowy wymaga internetu.";render()}
+  };
+  r.onend=()=>{if(rec===r&&listening&&!speaking)setTimeout(()=>{if(rec===r&&listening&&!speaking)beginRec()},250)};
+  try{r.start()}catch(e){}
+}
+function toggleMic(){
+  if(!SR&&!window.AndroidVoice){heard="Ta przeglądarka nie rozpoznaje mowy. Użyj Chrome.";render();return}
+  listening=!listening;
+  if(listening){heard="Mów po kolejce, np. „sto czterdzieści”";beginRec();
+    navigator.wakeLock?.request("screen").then(l=>wake=l).catch(()=>{})}
+  else{if(window.AndroidVoice)AndroidVoice.stop();else rec?.abort();wake?.release().catch(()=>{});heard=""}
+  render();
+}
+window.onNativeSpeech=onHeard;
+window.onNativeSpoken=()=>{speaking=false};
+window.onNativeError=t=>{listening=false;heard=t;render()};
+
+/* ---------- widok ---------- */
+const $=document.getElementById("app");
+const esc=s=>String(s).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+const B=(label,act,val,cls)=>`<button data-a="${act}" data-v="${val??""}" class="${cls||""}">${label}</button>`;
+function setup(){
+  return `<h1>Darty głosowe</h1>
+  <h2>Tryb</h2><div class="row">${Object.entries(MODES).map(([k,v])=>B(v,"mode",k,cfg.mode===k?"on":"")).join("")}</div>
+  ${/^\d/.test(cfg.mode)?`<h2>Zakończenie</h2><div class="row">${B("Podwójną","dbl",1,cfg.dbl?"on":"")}${B("Dowolną","dbl",0,cfg.dbl?"":"on")}</div>`:""}
+  <h2>Gra do ilu wygranych legów</h2><div class="row">${[1,2,3,5].map(n=>B(n,"legs",n,cfg.legs===n?"on":"")).join("")}</div>
+  <h2>Gracze</h2>${cfg.names.map((n,i)=>`<div class="row"><input id="n${i}" data-i="${i}" value="${esc(n)}" maxlength="18" aria-label="Imię gracza ${i+1}">${cfg.names.length>1?`<button style="flex:0 0 52px" data-a="del" data-v="${i}" aria-label="Usuń gracza">✕</button>`:""}</div>`).join("")}
+  ${cfg.names.length<8?B("+ Dodaj gracza","add"):""}
+  ${B(cfg.speak?"Lektor: włączony":"Lektor: wyłączony","speak")}
+  ${B("Zacznij grę","start","","go")}`;
+}
+function board(p,i){
+  const act=i===G.turn&&G.over===null;
+  let big,sub="Legi "+G.won[i];
+  if(isX()){big=p.score-(act?pending.reduce((a,x)=>a+x.v,0):0);
+    sub+=" · średnia "+(p.darts?(p.pts/p.darts*3).toFixed(1):"–")}
+  else if(G.mode==="clock"){const t=CLOCK[p.target];big=t===25?"Bull":t??"✓";sub+=" · cel · lotek "+p.darts}
+  else{big=p.score;sub+=`<span class="marks" style="display:block">${CRICKET.map(k=>(k===25?"B":k)+" "+["–","/","✕","●"][p.marks[k]]).join("   ")}</span>`}
+  const live=act&&pending.length, thr=live?pending.map(x=>x.label).join(" · "):p.thr;
+  return `<div class="pl ${act?"act":""}"><div><b>${esc(p.name)}</b><small>${sub}</small><div class="thr">${live?"Teraz":"Ostatni rzut"}: <strong>${thr?esc(thr):"–"}</strong></div></div><div class="sc">${big}</div></div>`;
+}
+function game(){
+  const p=G.p[G.turn], lotki=!isX()||inMode==="lotki";
+  let h=`<div class="row">${B(confirmNew?"Na pewno zakończyć?":"← Menu","menu")}<div style="align-self:center;text-align:right">${MODES[G.mode]}${isX()&&G.dbl?" · double out":""}</div></div>`;
+  h+=G.p.map(board).join("");
+  if(G.over!==null) return h+`<h1>Wygrywa ${esc(G.p[G.over].name)}!</h1>${B("Rewanż","again","","go")}${B("Cofnij ostatni rzut","undo")}`;
+  const hint=isX()&&G.dbl!==undefined?outHint(p.score-pending.reduce((a,x)=>a+x.v,0)):"";
+  h+=`<div class="hint">${hint?"Zakończenie: "+hint:""}</div><div role="status">${esc(msg)}</div>`;
+  h+=`<button id="mic" data-a="mic" class="${listening?"live":""}">${listening?"Słucham… (dotknij, by wyłączyć)":"🎤 Włącz głos"}</button><div id="heard" class="dim" role="status">${esc(heard)}</div>`;
+  if(isX()) h+=`<div class="row">${B("Suma z kolejki","in","suma",inMode==="suma"?"on":"")}${B("Lotka po lotce","in","lotki",inMode==="lotki"?"on":"")}</div>`;
+  if(lotki){
+    h+=`<div class="row">${B("Pojedyncza","mult",1,mult===1?"on":"")}${B("Podwójna","mult",2,mult===2?"on":"")}${B("Potrójna","mult",3,mult===3?"on":"")}</div>
+    <div class="grid" style="grid-template-columns:repeat(5,1fr)">${Array.from({length:20},(_,i)=>B(i+1,"dart",i+1)).join("")}</div>
+    <div class="row">${B("Bull 25","dart",25)}${B("Środek 50","dart",50)}${B("Pudło","dart",0)}</div>
+    <div class="row">${B("Cofnij","undo")}${B("Następny gracz","next","","go")}</div>`;
+  }else{
+    h+=`<div id="entry">${typed||"&nbsp;"}</div><div class="grid" style="grid-template-columns:repeat(6,1fr)">${[26,41,45,60,100,140].map(n=>B(n,"quick",n)).join("")}</div>
+    <div class="grid" style="grid-template-columns:repeat(3,1fr)">${[1,2,3,4,5,6,7,8,9].map(n=>B(n,"key",n)).join("")}${B("Cofnij","undo")}${B(0,"key",0)}${B("OK","ok","","go")}</div>`;
+  }
+  return h;
+}
+function render(){$.innerHTML=G?game():setup()}
+$.addEventListener("input",e=>{if(e.target.dataset.i){cfg.names[+e.target.dataset.i]=e.target.value;save("darts.cfg",cfg)}});
+$.addEventListener("click",e=>{
+  const b=e.target.closest("button");if(!b)return;
+  const a=b.dataset.a,v=b.dataset.v;
+  if(a!=="menu") confirmNew=false;
+  if(!G){
+    if(a==="mode")cfg.mode=v;else if(a==="dbl")cfg.dbl=v==="1";else if(a==="legs")cfg.legs=+v;
+    else if(a==="add")cfg.names.push("Gracz "+(cfg.names.length+1));else if(a==="del")cfg.names.splice(+v,1);
+    else if(a==="speak")cfg.speak=!cfg.speak;else if(a==="start"){startGame();return}
+    save("darts.cfg",cfg);render();return;
+  }
+  if(a==="mic"){toggleMic();return}
+  if(a==="menu"){
+    if(!confirmNew&&G.over===null){confirmNew=true;render();return}
+    confirmNew=false;if(listening)toggleMic();G=null;save("darts.game",null);render();return}
+  if(a==="again"){startGame();return}
+  if(a==="in"){inMode=v;typed=""}
+  else if(a==="mult")mult=+v;
+  else if(a==="key"){if((typed+v).length<=3)typed=String(+(typed+v))}
+  else if(a==="quick")enterTotal(+v);
+  else if(a==="ok"){if(typed){const t=+typed;typed="";enterTotal(t)}}
+  else if(a==="next")nextTurn();
+  else if(a==="undo")undo();
+  else if(a==="dart"){const n=+v,d=dart({n,m:n===25||n===50||n===0?1:mult});mult=1;addDart(d)}
+  commit();
+});
+document.addEventListener("visibilitychange",()=>{if(document.hidden&&listening)toggleMic()});
+render();
+</script>
+</body></html>
